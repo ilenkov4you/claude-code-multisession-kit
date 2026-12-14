@@ -1,15 +1,19 @@
 ---
 name: archive-sessions
-description: Archive old Claude Code sessions in the Claude desktop app (the Code tab). Picks sessions idle for more than three days or older than a boundary the user named. Leaves alone running and pinned sessions, families where at least one session is fresh, and sessions with unsaved work in their own copy of the repository (worktree). Archives the root sessions of families (their child sessions follow), checks the list again, writes a journal entry and commits it. Use it whenever the user asks to archive, clean up or tidy old sessions, to sort out the session list or the sidebar - even if the word "archive" is not used. Not for deleting sessions for good (only on the user's direct request) and not for a retrospective over sessions (retro).
+description: Archive old Claude Code sessions in the Claude desktop app - picks sessions idle for more than three days and leaves alone running, pinned and waiting ones and those with unsaved work. Use it when the user asks to archive, clean up or tidy old sessions or to clear the sidebar.
 ---
 
 # Archiving old sessions
 
 Why: dozens of idle sessions clutter the sidebar, and each one keeps a process that holds memory even when it is silent (the `memory-check.py` hook suggests this skill when they add up). Archiving is reversible: a session comes back from the archive in the app's sidebar or with `unarchive_session`. Deleting (`delete_session`) is irreversible: only on the user's direct request.
 
+## In brief: what it does and when to call it
+
+Archives old Claude Code sessions in the Claude desktop app (the Code tab). Picks sessions idle for more than three days or older than a boundary the user named. Leaves alone running and pinned sessions, families where at least one session is fresh, sessions that wait for the user's answer, and sessions with unsaved work in their own copy of the repository (worktree). Archives the root sessions of families (their child sessions follow), checks the list again, writes a journal entry and commits it. Use it whenever the user asks to archive, clean up or tidy old sessions, to sort out the session list or the sidebar - even if the word "archive" is not used. Not for deleting sessions for good (only on the user's direct request) and not for a retrospective over sessions (retro).
+
 ## 1. The list
 
-- Load the tools in one call: `ToolSearch` with `select:mcp__ccd_session_mgmt__list_sessions,mcp__ccd_session_mgmt__archive_session,mcp__ccd_session_mgmt__get_session`.
+- Load the tools in one call: `ToolSearch` with `select:mcp__ccd_session_mgmt__list_sessions,mcp__ccd_session_mgmt__archive_session,mcp__ccd_session_mgmt__get_session,mcp__ccd_session_mgmt__list_events`.
 - Call `list_sessions` with `limit` 200: by default it returns 20 sessions, and the old ones are not among them. The current session is not in the list.
 
 ## 2. What counts as old
@@ -22,6 +26,7 @@ Why: dozens of idle sessions clutter the sidebar, and each one keeps a process t
   - a pinned one (`pinned: true`);
   - any session of a family that has a fresh or running session. A family is a session and everything it started (`startedBy`), down the chain. A dispatcher finds its sessions with `list_sessions` with `linked`, and archiving in the middle of a task breaks its checks;
   - a session in its own copy of the repository (the worktree and branch are visible in `get_session`) if that copy has uncommitted changes or unpushed commits: archiving deletes the copy. Check with `git -C <folder> status --short` and `git -C <folder> log @{u}..` and tell the user what you found. Sessions opened directly in the project folder, without a copy of their own, lose no files when archived.
+  - a session with an unanswered question to the user or with a proposed new-session card the user has neither started nor dismissed: archiving makes the card disappear, and the question gets lost. Before archiving, look at the last events of every selected session (`list_events` with `limit` 8, all calls in one message): a turn that ends with a question to the user (a question window, buttons under the message, a question in the text) or a permission dialog, or a proposed card, means the session waits for the user. Do not archive such sessions; give the user a list instead: which session and what in it waits for them.
 - Sessions of scheduled tasks appear anew at every run; their old runs can be archived.
 
 ## 3. Archiving

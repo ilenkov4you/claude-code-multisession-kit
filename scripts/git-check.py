@@ -13,6 +13,11 @@ Before comparing, it fetches branch information from the remote (git fetch): thi
 files in the folder. If everything is clean or git is unavailable, it prints nothing: a session start
 must never stumble on a hook.
 
+The message tells Claude to handle this itself rather than report it: leftovers of finished sessions are
+Claude's housekeeping, and a start-of-session message full of them buries what really needs the user.
+Fresh files and files of running sessions stay untouched; old files of sessions that have ended are
+committed separately if they are worth keeping.
+
 Project root: the KIT_ROOT environment variable, otherwise the parent of the folder holding this script
 (the script is expected in <project>/scripts/).
 
@@ -115,8 +120,10 @@ def main():
     if not lines:
         return
     print(
-        "Unsaved work in git (git-check hook). Mention it briefly in your first reply. "
-        "Uncommitted files may be another session's edits: do not commit or touch them until it is clear whose they are."
+        "Unsaved work in git (git-check hook). This is housekeeping for you, not for the user: do not list it in your "
+        "reply, sort it out yourself. Leave alone files that changed less than a day ago or belong to a session that is "
+        "still running. Old files of sessions that have ended: commit those worth keeping in a separate commit "
+        "(scripts/git-commit-own.py)."
     )
     print("\n".join(lines))
 

@@ -26,7 +26,7 @@ import sys
 
 FORK = 'The user forked this session from another session'
 COMMIT = re.compile(r'\bgit(?:\s+-C\s+\S+)?\s+commit\b|git-commit-own\.py')
-SHA = re.compile(r'(?m)^\[[^\]\n]*\b[0-9a-f]{7,}\] |^[0-9a-f]{7,12} \S|\d+ files? changed|pushed to origin')
+SHA = re.compile(r'(?m)^\[[^\]\n]*\b[0-9a-f]{7,}\] |^[0-9a-f]{7,12} \S|\d+ files? changed|pushed to origin|^work commit: [0-9a-f]{7,}')
 
 
 def transcripts_dir():
@@ -91,7 +91,7 @@ def scan(lines):
                 pending.pop(c.get('tool_use_id'))
                 out = text_of(c.get('content'))
                 # a successful commit: "[main abc1234] ..." from git commit, "abc1234 ..." from git-commit-own.py,
-                # "N files changed" or "pushed to origin" (output is often cut with tail);
+                # "N files changed", "pushed to origin" or "work commit: abc1234" (output is often cut with tail);
                 # help text, an error and "nothing to commit" are not commits
                 ok = bool(SHA.search(out))
                 if ok:

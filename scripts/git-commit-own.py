@@ -11,6 +11,7 @@ meantime; otherwise it rebuilds.
 
   python3 -I git-commit-own.py <repo folder> -m "message" \\
       [--file path ...]         own files as a whole: new files or files only this session edits;
+                                a folder means all its files except those ignored by .gitignore;
                                 the flag can be repeated and the files add up; a symlink (including
                                 one to a folder) is committed as a link, not as a copy; a file deleted
                                 on disk is removed from the commit (for a rename pass both the old and
@@ -19,7 +20,10 @@ meantime; otherwise it rebuilds.
                                 file that already exists there, are taken only with --whole
       [--whole]                 allow --file for a skill, agent or journal that only this session edits
       [--edits edits.json]      shared files, only your own edits: {"path": [["before", "after"], ...]}
-      [--push]                  push to origin after committing
+      [--push]                  push to origin after committing; if the remote rejects the push,
+                                merge with the remote commits without stash (see below)
+      [--push-only]             commit nothing, only push the way --push does (after a rejection,
+                                once other sessions' changes are committed); -m is not needed
       [--dry-run]               show what would go into the commit and change nothing
       [--same-message]          allow a message whose first line equals that of the last commit or of
                                 any branch commit from the last two hours
@@ -50,8 +54,25 @@ If the first non-empty line of a "^" or "$" insertion is a heading ("# ...") tha
 commit, the script stops: another session's commit has already carried your entry, and the insertion
 would create a second copy. Commit your entry as a "before -> after" replacement against its version in
 the last commit instead.
+The same check runs after any edits to a file in the journal folder: if an entry heading ("# ...") stands
+in the result twice and less often in the last commit, the script stops. Why: a "before -> after"
+replacement built from the file on disk can carry a second copy of a neighbouring session's entry.
 
 A long message comes from a file: -m @message.txt. Put Co-Authored-By trailers into the message itself.
+
+Pushing after a rejection. If the remote already has commits this folder does not (another person or a
+neighbouring session pushed theirs), --push does not stop at git's "git pull" hint: the script fetches
+them (`git fetch`), merges them with its own commit without touching the working files
+(`git merge-tree --write-tree`, git 2.38 or newer), fast-forwards the branch to the merge commit
+(`git merge --ff-only`) and pushes again. The fast-forward changes on disk only the files that changed on
+the remote, and git refuses it if those files hold uncommitted edits; the script then names the files and
+changes nothing. If your commit and the remote commits edit the same lines, the script also changes
+nothing and names the files. Never stash: a stash hides the uncommitted edits of every session in the
+folder. To push later, once those edits are committed, use --push-only.
+
+The last line of the output is "work commit: <hash>"; after a merge, the line before it is
+"merge <hash> - not the work commit". Report the commit number to people only from that line: after a
+merge `git log -1` shows the merge, and piping the output through `tail` can cut the line off.
 
 If the first line of the message equals that of the last commit or of any commit of the branch in the
 last two hours, the script stops: the message file was probably not updated (for example, the command
@@ -66,7 +87,13 @@ usual.
 A journal file (any file inside a folder named "journal"; set another name with the KIT_JOURNAL_DIR
 environment variable) that already exists in the last commit is not taken via --file without --whole
 either: several sessions write to a shared journal, and the whole file would carry their unfinished
-entries.
+entries. Only .md files count as journal entries: a helper file of another type in the journal folder is
+taken as usual.
+
+With --whole a journal is checked too: the script compares the file on disk with the last commit and names
+the entries ("# ...") that changed; if more than one changed, it stops and asks you to commit via --edits.
+Why: --whole is meant for "only this session edits this journal", and a second changed entry is usually
+another session's unfinished one.
 """
 import argparse, json, os, subprocess, sys, tempfile, time, unicodedata
 
@@ -85,7 +112,33 @@ def git(repo, *args, inp=None, env=None, check=True):
 
 
 def out(repo, *args, **kw):
-    return git(repo, *args, **kw).stdout.decode('utf-8').strip()
+    # errors='replace': git diff --stat can cut a long non-ASCII path in the middle of a character, and
+    # strict decoding would crash the script after the commit was already made, before the push.
+    return git(repo, *args, **kw).stdout.decode('utf-8', 'replace').strip()
+
+
+def in_journal(path):
+    return JOURNAL in unicodedata.normalize('NFC', os.path.normpath(path)).split(os.sep)[:-1]
+
+
+def expand_dirs(repo, paths):
+    """A folder in --file means all its files: new and modified on disk, except those git ignores
+    (.gitignore), plus files of the folder from the last commit that were deleted on disk.
+    A symlink to a folder stays a symlink."""
+    res = []
+    for p in paths:
+        full = os.path.join(repo, p)
+        if os.path.isdir(full) and not os.path.islink(full):
+            inside = set(out(repo, 'ls-files', '-co', '--exclude-standard', '--', p).splitlines())
+            inside |= set(out(repo, 'ls-tree', '-r', '--name-only', 'HEAD', '--', p).splitlines())
+            inside = sorted(x for x in inside if x)
+            if not inside:
+                sys.exit(f'no files to commit in the folder {p}')
+            print(f'  folder {p}: {len(inside)} files')
+            res += [x for x in inside if x not in res]
+        elif p not in res:
+            res.append(p)
+    return res
 
 
 def mode_at(repo, rev, path):
@@ -98,6 +151,29 @@ def blob_at(repo, rev, path):
     return r.stdout.decode().strip() if r.returncode == 0 else None
 
 
+def journal_entries_changed(repo, path):
+    """Headings of the journal entries ("# ...") in which the file on disk differs from the last commit."""
+    import difflib
+    old = git(repo, 'show', f'HEAD:{path}').stdout.decode('utf-8', 'replace').splitlines()
+    new = open(os.path.join(repo, path), encoding='utf-8', errors='replace').read().splitlines()
+    heads = [i for i, l in enumerate(new) if l.startswith('# ')]
+
+    def head_of(j):
+        above = [i for i in heads if i <= j]
+        return new[above[-1]] if above else '(start of the file, before the first entry)'
+
+    touched = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, old, new, autojunk=False).get_opcodes():
+        if tag == 'equal':
+            continue
+        lines = range(j1, j2) if j2 > j1 else ([min(j1, len(new) - 1)] if new else [])
+        for j in lines:
+            h = head_of(j)
+            if h not in touched:
+                touched.append(h)
+    return touched
+
+
 def heading_dup(path, n, text, new):
     """A "^"/"$" insertion whose heading is already in the last commit would be a second copy."""
     first = next((l for l in new.splitlines() if l.strip()), '')
@@ -107,7 +183,22 @@ def heading_dup(path, n, text, new):
                  'Commit your entry as a "before -> after" replacement against its version in the last commit')
 
 
+def journal_dup_after(path, before, after):
+    """Edits after which a journal entry heading stands twice: a second copy of an entry."""
+    if not in_journal(path):
+        return
+    from collections import Counter
+    was = Counter(l for l in before.splitlines() if l.startswith('# '))
+    now = Counter(l for l in after.splitlines() if l.startswith('# '))
+    twice = [h for h, c in now.items() if c > 1 and c > was.get(h, 0)]
+    if twice:
+        sys.exit(f'{path}: after the edits the heading "{twice[0]}" stands in the file {now[twice[0]]} times - '
+                 'the edits carried a second copy of an entry (often another session\'s). '
+                 'Build "before -> after" from your own lines only')
+
+
 def apply_edits(path, text, edits, disk):
+    before = text
     for n, (old, new) in enumerate(edits, 1):
         if new not in disk:
             sys.exit(f'{path}, edit {n}: "after" is not in the file on disk - check the edits')
@@ -150,6 +241,7 @@ def apply_edits(path, text, edits, disk):
         if c != 1:
             sys.exit(f'{path}, edit {n}: "before" occurs {c} times in the last commit, exactly 1 is required')
         text = text.replace(old, new)
+    journal_dup_after(path, before, text)
     return text
 
 
@@ -222,20 +314,86 @@ def sync_shared_index(repo, old, new, paths):
             print(f'  the shared index holds another session\'s staged version of {p} - leaving it alone')
 
 
+MERGED = []  # the merge commit push() made, to name it apart from the work commit
+
+
+def push(repo, branch):
+    """Push the branch; if the remote rejects it, merge with the remote commits without stash and push again."""
+    r = git(repo, 'push', '-q', 'origin', branch, check=False)
+    if r.returncode == 0:
+        print(f'pushed to origin/{branch}')
+        return True
+    err = r.stderr.decode('utf-8', 'replace').strip()
+    if not any(w in err for w in ('rejected', 'fetch first', 'non-fast-forward')):
+        print('not pushed: ' + err)
+        return False
+    p = r
+    for attempt in range(1, 4):
+        if git(repo, 'fetch', '-q', 'origin', branch, check=False).returncode:
+            print('not pushed: could not fetch the remote commits (git fetch)')
+            return False
+        head = out(repo, 'rev-parse', 'HEAD')
+        theirs = out(repo, 'rev-parse', f'origin/{branch}')
+        if git(repo, 'merge-base', '--is-ancestor', theirs, head, check=False).returncode != 0:
+            m = git(repo, 'merge-tree', '--write-tree', '--name-only', '--no-messages', head, theirs,
+                    check=False)
+            lines = [x for x in m.stdout.decode('utf-8', 'replace').splitlines() if x.strip()]
+            if m.returncode == 1:
+                print('not pushed: your commit and the remote commits edit the same lines - '
+                      + ', '.join(lines[1:]) + '. The working files are untouched. Merge these files by hand '
+                      '(or ask whoever runs the session); do not stash')
+                return False
+            if m.returncode != 0 or not lines:
+                print('not pushed: the merge could not be computed (git merge-tree: '
+                      + m.stderr.decode('utf-8', 'replace').strip() + '; it needs git 2.38 or newer). '
+                      'Merge with `git pull --no-rebase --no-edit`; do not stash')
+                return False
+            merge = out(repo, 'commit-tree', lines[0], '-p', head, '-p', theirs,
+                        inp=f'Merge remote commits ({branch}): git-commit-own.py --push'.encode('utf-8'))
+            f = git(repo, 'merge', '--ff-only', '-q', merge, check=False)
+            if f.returncode:
+                if out(repo, 'rev-parse', 'HEAD') != head:
+                    time.sleep(2)  # a neighbouring session moved the branch: compute the merge again
+                    continue
+                busy = [x.strip() for x in f.stderr.decode('utf-8', 'replace').splitlines()
+                        if x.startswith(('\t', '    '))]
+                print('not pushed: the remote commits change files that hold uncommitted edits'
+                      + (' - ' + ', '.join(busy) if busy else '') + '. Nothing was touched. Do not stash: '
+                      'once these files are committed, push again - '
+                      f'python3 -I {os.path.abspath(sys.argv[0])} {repo} --push-only')
+                return False
+        p = git(repo, 'push', '-q', 'origin', branch, check=False)
+        if p.returncode == 0:
+            print(f'pushed to origin/{branch} (after merging the remote commits)')
+            head = out(repo, 'rev-parse', 'HEAD')
+            if len(out(repo, 'rev-list', '--parents', '-n', '1', head).split()) > 2:
+                MERGED.append(head)
+            return True
+        time.sleep(2)  # another commit reached the remote meanwhile
+    print('not pushed in 3 attempts: ' + p.stderr.decode('utf-8', 'replace').strip())
+    return False
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     ap.add_argument('repo')
-    ap.add_argument('-m', required=True)
+    ap.add_argument('-m')
     # extend: both "--file a b" and "--file a --file b" give both files (a repeated flag must not drop the earlier one)
     ap.add_argument('--file', nargs='*', action='extend', default=[])
     ap.add_argument('--edits')
     ap.add_argument('--push', action='store_true')
+    ap.add_argument('--push-only', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
     ap.add_argument('--same-message', action='store_true')
     ap.add_argument('--whole', action='store_true')
     a = ap.parse_args()
     a.file = [f.rstrip('/') for f in a.file]  # ".claude/skills/retro/" is the symlink itself, not the folder behind it
     repo = out(os.path.abspath(a.repo), 'rev-parse', '--show-toplevel')
+    if a.push_only:
+        sys.exit(0 if push(repo, out(repo, 'symbolic-ref', '--short', 'HEAD')) else 1)
+    if not a.m:
+        ap.error('-m "message" is required (or --push-only)')
+    a.file = expand_dirs(repo, a.file)
     if not a.whole:
         shared = [p for p in a.file
                   if os.path.normpath(p).startswith(('.claude/skills/', '.claude/agents/'))
@@ -246,14 +404,28 @@ def main():
                      + ', '.join(shared) + '. Commit your own edits via --edits ("before -> after"); '
                      'if only this session edits the file (it created it today), pass --whole')
         journals = [p for p in a.file
-                    if JOURNAL in unicodedata.normalize('NFC', os.path.normpath(p)).split(os.sep)[:-1]
+                    if in_journal(p) and p.endswith('.md')
                     and os.path.isfile(os.path.join(repo, p))
                     and blob_at(repo, 'HEAD', os.path.normpath(p)) is not None]
         if journals:
             sys.exit('a journal already in the last commit is shared by several sessions: '
                      + ', '.join(journals) + '. Commit your own entry via --edits (insertion "^" or "$", '
                      'or a "before -> after" edit); if only this session edits the journal, pass --whole')
-    msg = open(a.m[1:], encoding='utf-8').read() if a.m.startswith('@') else a.m
+    else:
+        for p in a.file:
+            # Journal entries ("# ...") only in .md files: comment lines of a helper script in the journal
+            # folder are not entries.
+            if not in_journal(p) or not p.endswith('.md'):
+                continue
+            if not os.path.isfile(os.path.join(repo, p)) or blob_at(repo, 'HEAD', os.path.normpath(p)) is None:
+                continue
+            touched = journal_entries_changed(repo, os.path.normpath(p))
+            if len(touched) > 1:
+                sys.exit(f'{p}: with --whole the commit would carry changes in {len(touched)} journal entries - '
+                         + '; '.join(f'"{h}"' for h in touched)
+                         + '. Some of them may be another session\'s uncommitted entry. Commit your own edits via '
+                         '--edits (insertion "^" or "$", or a "before -> after" edit)')
+    msg =open(a.m[1:], encoding='utf-8').read() if a.m.startswith('@') else a.m
     edits = json.load(open(a.edits, encoding='utf-8')) if a.edits else {}
     if not a.file and not edits:
         sys.exit('nothing to commit: no --file and no --edits')
@@ -289,9 +461,10 @@ def main():
     print(out(repo, 'log', '--oneline', '-1', new))
     print(out(repo, 'diff', '--stat', old, new))
     if a.push:
-        r = git(repo, 'push', '-q', 'origin', branch, check=False)
-        print(f'pushed to origin/{branch}' if r.returncode == 0 else
-              'not pushed: ' + r.stderr.decode('utf-8', 'replace').strip())
+        push(repo, branch)
+    if MERGED:
+        print(f"merge {out(repo, 'rev-parse', '--short', MERGED[-1])} - not the work commit, do not report it as one")
+    print(f"work commit: {out(repo, 'rev-parse', '--short', new)}")
 
 
 if __name__ == '__main__':

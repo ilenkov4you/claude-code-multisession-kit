@@ -11,8 +11,11 @@ copy) and none of that question's options has a preview, it blocks the call (exi
 Claude what to do: put the texts into the option previews, or ask without the window - a question under
 the message (wrap_up) or plain text when the texts are already in the message. A repeated call of the
 same session within 10 minutes after a block is let through, so a question that does not need any text
-("start the session now?") does not get stuck. Adjust WORDS to your language and the kinds of texts you
-work with.
+("start the session now?") does not get stuck. A contested question with options (choosing a rule, a
+threshold, an approach) must not be pushed through by a repeat: the hook's message asks Claude to give each
+option a preview with an example on the user's own case - what happens if they pick it. Abstract options
+without examples tend to come back as "I don't understand, explain with examples". Adjust WORDS to your
+language and the kinds of texts you work with.
 
 Self-test: python3 -I window-hides-message.py --test - a window without previews is blocked, a window with
 previews passes, a question without text words passes.
@@ -84,7 +87,9 @@ def main():
         f'Questions without previews about a text the user has to read: {", ".join(bad)}. '
         'Put the texts themselves (the post, the paragraph, the variant) into the previews of this question\'s options, '
         'or ask without the window - as a question under the message (wrap_up) once the texts are in the message. '
-        'If the question does not require reading any text, repeat the call - a second call within 10 minutes is let through.\n')
+        'If the question does not require reading any text, repeat the call - a second call within 10 minutes is let through. '
+        'Exception - a contested question with options (choosing a rule, a threshold, an approach): do not push it through '
+        'by repeating; give each option a preview with an example on the user\'s own case - what happens if they pick it.\n')
     sys.exit(2)
 
 

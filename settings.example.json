@@ -7,7 +7,8 @@
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/git-check.py", "timeout": 30 },
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/retro-due.py", "timeout": 10 },
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/checks-due.py", "timeout": 10 },
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/memory-check.py 2>/dev/null || true", "timeout": 15 }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/memory-check.py 2>/dev/null || true", "timeout": 15 },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/open-sessions.py --hook 2>/dev/null || true", "timeout": 10 }
         ]
       }
     ],
@@ -15,7 +16,9 @@
       {
         "hooks": [
           { "type": "command", "command": "date '+Current time: %Y-%m-%d %H:%M %Z' 2>/dev/null || true", "timeout": 5 },
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/memory-check.py 2>/dev/null || true", "timeout": 15 }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/scripts/memory-check.py 2>/dev/null || true", "timeout": 15 },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-on-message.py" },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/question-answer-last.py" }
         ]
       }
     ],
@@ -39,6 +42,12 @@
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/usage-before-question.py" },
           { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/window-hides-message.py" }
         ]
+      },
+      {
+        "matcher": "Agent",
+        "hooks": [
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/context-before-agents.py" }
+        ]
       }
     ],
     "PostToolUse": [
@@ -52,7 +61,8 @@
     "Stop": [
       {
         "hooks": [
-          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fork-report.py" }
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/fork-report.py" },
+          { "type": "command", "command": "python3 \"$CLAUDE_PROJECT_DIR\"/.claude/hooks/detach-check.py" }
         ]
       }
     ]

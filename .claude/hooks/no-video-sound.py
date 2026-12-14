@@ -8,9 +8,10 @@ curl contains "viewCount", "likeCount" and "lengthSeconds".
 
 Fires before navigation in the built-in browser of the Claude desktop app and in Claude in Chrome
 (navigate, browser_batch, preview_start) to YouTube, Vimeo, VK Video, Rutube, Kinescope, TED, Dzen video,
-TikTok, Spotify and Apple Podcasts. It lets through only a browser_batch where the navigation is
-immediately followed by a javascript_tool step that mutes and pauses media (its text contains "muted" and
-"pause("). Otherwise it blocks the call (exit code 2) and tells Claude how to do it.
+TikTok, Spotify, Apple Podcasts, Threads (video in the feed), Podster and Yandex Music (podcast players).
+It lets through only a browser_batch where the navigation is immediately followed by a javascript_tool
+step that mutes and pauses media (its text contains "muted" and "pause("). Otherwise it blocks the call
+(exit code 2) and tells Claude how to do it.
 """
 import json
 import re
@@ -19,7 +20,8 @@ from urllib.parse import urlparse
 
 VIDEO_HOSTS = re.compile(
     r"(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com|vkvideo\.ru|rutube\.ru"
-    r"|kinescope\.io|tiktok\.com|open\.spotify\.com|creators\.spotify\.com|podcasts\.apple\.com)$"
+    r"|kinescope\.io|tiktok\.com|open\.spotify\.com|creators\.spotify\.com|podcasts\.apple\.com"
+    r"|threads\.com|threads\.net|podster\.fm|music\.yandex\.ru|music\.yandex\.com)$"
 )
 VIDEO_PATHS = {  # site: path prefixes with video
     "vk.com": ("/video", "/clip"),

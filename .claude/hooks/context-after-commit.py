@@ -3,13 +3,13 @@
 
 Why. Every reply of a session re-reads its whole context, so a session at 600-700 thousand tokens costs
 several times more per reply than a fresh one. The natural moment to move on is right after a finished
-piece of work has been committed. A rule like "above 400k tokens, suggest a new session after the next
+piece of work has been committed. A rule like "above 300k tokens, suggest a new session after the next
 commit" tends not to fire on its own: nothing ties it to the commit, and a session sees its own context
 size only if it asks for it. This hook ties the reminder to the commit.
 
 Fires after Bash (PostToolUse). If the command is a successful commit (git commit, or git-commit-own.py
 without --dry-run), it takes the context size of the last model reply from the session transcript
-(input + cache read + cache write). Above the limit (400k tokens by default, the KIT_CONTEXT_LIMIT
+(input + cache read + cache write). Above the limit (300k tokens by default, the KIT_CONTEXT_LIMIT
 environment variable changes it) it adds a reminder for Claude. Once per session: a second reminder after
 the user has said "let's continue here" would be exactly the repetition the user does not want.
 
@@ -22,10 +22,11 @@ import re
 import sys
 import tempfile
 
-LIMIT = int(os.environ.get("KIT_CONTEXT_LIMIT") or 400_000)
+# 300k: well below the point where the app compacts the conversation on its own (around 368k of a 400k window)
+LIMIT = int(os.environ.get("KIT_CONTEXT_LIMIT") or 300_000)
 COMMIT = re.compile(r'\bgit(?:\s+-C\s+\S+)?(?:\s+-c\s+\S+)*\s+commit\b|git-commit-own\.py')
 # The commit succeeded even if the push failed afterwards: the output may then show only the push error.
-DONE = re.compile(r'(?m)^\[[^\]\n]*\b[0-9a-f]{7,}\] |\d+ files? changed|pushed to origin|failed to push')
+DONE = re.compile(r'(?m)^\[[^\]\n]*\b[0-9a-f]{7,}\] |\d+ files? changed|pushed to origin|failed to push|^work commit: [0-9a-f]{7,}')
 
 MESSAGE = (
     "context-after-commit hook: the commit went through, and this session's context is about {k}k tokens, "
