@@ -1,0 +1,34 @@
+name: Bug report
+description: Something does not work as the README says
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Please leave out project paths, session transcripts and tokens.
+  - type: input
+    id: what
+    attributes:
+      label: Script, hook or skill
+      placeholder: git-commit-own.py, usage-before-question.py, dispatcher…
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      description: What you did, what you expected and what you got instead. Paste the error output if there is one.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Operating system and Claude Code version
+      placeholder: macOS 15, Claude Code 2.x, desktop app
+    validations:
+      required: true
+  - type: textarea
+    id: extra
+    attributes:
+      label: Anything else
+      description: Logs, screenshots or a workaround you found.

@@ -1,0 +1,17 @@
+name: Idea
+description: A script, hook or skill that would help when many Claude Code sessions share one project
+labels: [enhancement]
+body:
+  - type: textarea
+    id: case
+    attributes:
+      label: Where the current version falls short
+      description: The task you were doing and what got in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you suggest
+    validations:
+      required: true
