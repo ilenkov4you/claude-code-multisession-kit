@@ -2,6 +2,8 @@
 
 Tools for working with many Claude Code sessions in one project folder: a script that commits only the current session's own changes, checks that run when a session opens, guard hooks, and three skills - a dispatcher for tasks that span several sessions or agents, a retrospective built from session transcripts, and archiving of old sessions.
 
+This kit comes from the system I use every day to run pmclub, an online school for project and product managers: more than 1,200 Claude Code sessions and about 5,900 commits since October 2026, with several sessions working in one project folder at once.
+
 ## The problem it solves
 
 When several Claude Code sessions work in the same folder - in parallel or one stage after another - the same things go wrong again and again:
